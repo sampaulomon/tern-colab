@@ -418,12 +418,12 @@ local function stop_selected(state: State, cx: BlockCx)
 		end
 		state.action_msg = nil
 		if res.status == 0 then
-			cx:toast("success", "Stopped Colab session", s.name)
+			state.cx:toast("success", "Stopped Colab session", s.name)
 			refresh(state)
 		else
 			local _, detail = colab.classify_error(res.status, res.stderr, res.stdout)
-			cx:toast("error", "Failed to stop " .. s.name, detail)
-			cx:render()
+			state.cx:toast("error", "Failed to stop " .. s.name, detail)
+			state.cx:render()
 		end
 	end)
 end

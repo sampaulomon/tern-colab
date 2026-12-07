@@ -9,7 +9,7 @@ tern.on("pane_closed", function(ev: PaneEvent, _cx: WindowCx)
 	glimpse_panes[ev.pane] = nil
 end)
 
-type SessionCallback = (sessions: { colab.SessionInfo }?, err_kind: string?, err_detail: string?) -> ()
+type SessionCallback = (cx: WindowCx, sessions: { colab.SessionInfo }?, err_kind: string?, err_detail: string?) -> ()
 
 local function is_desktop(): boolean
 	return tern.runtime.os ~= "ios"
@@ -199,41 +199,48 @@ local function launch_ssh(cx: WindowCx, opts: colab.SshLaunchOpts, subtitle: str
 end
 
 local function run_colab(
+	cx: WindowCx,
 	subargs: { string },
 	timeout_ms: number,
-	cb: (res: ProcessResult?, err_kind: string?, err_detail: string?) -> ()
+	cb: (cx: WindowCx, res: ProcessResult?, err_kind: string?, err_detail: string?) -> ()
 )
 	local argv: { string } = { resolve_bin() }
 	for _, arg in ipairs(subargs) do
 		table.insert(argv, arg)
 	end
 	tern.process.run(argv, { timeout_ms = timeout_ms }):next(
-		function(res: ProcessResult?, err: string?, _cx: WindowCx?)
+		function(res: ProcessResult?, err: string?, next_cx: WindowCx?)
+			local active_cx = next_cx or cx
 			if err ~= nil then
-				cb(nil, "failed", err)
+				cb(active_cx, nil, "failed", err)
 				return
 			end
 			if res == nil then
-				cb(nil, "failed", "colab returned no result")
+				cb(active_cx, nil, "failed", "colab returned no result")
 				return
 			end
 			if res.status ~= 0 then
 				local kind, detail = colab.classify_error(res.status, res.stderr, res.stdout)
-				cb(nil, kind, detail)
+				cb(active_cx, nil, kind, detail)
 				return
 			end
-			cb(res, nil, nil)
+			cb(active_cx, res, nil, nil)
 		end
 	)
 end
 
-local function fetch_sessions(cb: SessionCallback)
-	run_colab({ "sessions" }, 12000, function(res: ProcessResult?, err_kind: string?, err_detail: string?)
+local function fetch_sessions(cx: WindowCx, cb: SessionCallback)
+	run_colab(cx, { "sessions" }, 12000, function(
+		active_cx: WindowCx,
+		res: ProcessResult?,
+		err_kind: string?,
+		err_detail: string?
+	)
 		if err_kind ~= nil or res == nil then
-			cb(nil, err_kind or "failed", err_detail or "")
+			cb(active_cx, nil, err_kind or "failed", err_detail or "")
 			return
 		end
-		cb(colab.parse_sessions(res.stdout), nil, nil)
+		cb(active_cx, colab.parse_sessions(res.stdout), nil, nil)
 	end)
 end
 
@@ -328,7 +335,12 @@ local function start_preset_picker(
 end
 
 local function start_connect_flow(cx: WindowCx)
-	fetch_sessions(function(sessions: { colab.SessionInfo }?, err_kind: string?, err_detail: string?)
+	fetch_sessions(cx, function(
+		cx: WindowCx,
+		sessions: { colab.SessionInfo }?,
+		err_kind: string?,
+		err_detail: string?
+	)
 		if err_kind == "auth" then
 			toast_cli_error(cx, "Unable to list Colab sessions", "auth", err_detail or "")
 			return
@@ -422,7 +434,12 @@ local function start_ssh_config_flow(cx: WindowCx)
 end
 
 local function stop_session_flow(cx: WindowCx)
-	fetch_sessions(function(sessions: { colab.SessionInfo }?, err_kind: string?, err_detail: string?)
+	fetch_sessions(cx, function(
+		cx: WindowCx,
+		sessions: { colab.SessionInfo }?,
+		err_kind: string?,
+		err_detail: string?
+	)
 		if err_kind ~= nil then
 			toast_cli_error(cx, "Failed to list Colab sessions", err_kind, err_detail or "")
 			return
@@ -459,7 +476,12 @@ local function stop_session_flow(cx: WindowCx)
 				return
 			end
 			active_cx:toast("info", "Stopping Colab session…", safe_name)
-			run_colab({ "stop", "-s", safe_name }, 20000, function(_res: ProcessResult?, stop_err: string?, detail: string?)
+			run_colab(active_cx, { "stop", "-s", safe_name }, 20000, function(
+				active_cx: WindowCx,
+				_res: ProcessResult?,
+				stop_err: string?,
+				detail: string?
+			)
 				if stop_err ~= nil then
 					toast_cli_error(active_cx, "Failed to stop " .. safe_name, stop_err, detail or "")
 					return
@@ -471,7 +493,12 @@ local function stop_session_flow(cx: WindowCx)
 end
 
 local function check_usage_flow(cx: WindowCx)
-	run_colab({ "usage" }, 12000, function(res: ProcessResult?, err_kind: string?, err_detail: string?)
+	run_colab(cx, { "usage" }, 12000, function(
+		cx: WindowCx,
+		res: ProcessResult?,
+		err_kind: string?,
+		err_detail: string?
+	)
 		if err_kind ~= nil or res == nil then
 			toast_cli_error(cx, "Failed to check Colab usage", err_kind or "failed", err_detail or "")
 			return
