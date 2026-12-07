@@ -246,6 +246,48 @@ function Colab.build_ssh_command(bin: string, opts: SshLaunchOpts): string
 	return table.concat(parts, " ")
 end
 
+--- Shell script that creates the named session, then connects to it. Interactive
+--- `colab ssh -s NAME` only attaches; with `rm` the runtime is stopped after the shell ends.
+function Colab.build_provision_script(bin: string, opts: SshLaunchOpts): string?
+	local sess = Colab.sanitize_name(opts.session)
+	if not sess then
+		return nil
+	end
+	local function quote(argv: { string }): string
+		local parts: { string } = {}
+		for i, arg in argv do
+			parts[i] = Colab.shell_quote(arg)
+		end
+		return table.concat(parts, " ")
+	end
+	local new_argv: { string } = { bin, "new", "-s", sess }
+	if opts.gpu and opts.gpu ~= "" then
+		table.insert(new_argv, "--gpu")
+		table.insert(new_argv, opts.gpu)
+	elseif opts.tpu and opts.tpu ~= "" then
+		table.insert(new_argv, "--tpu")
+		table.insert(new_argv, opts.tpu)
+	end
+	if opts.high_mem then
+		table.insert(new_argv, "--high-mem")
+	end
+	local create = quote(new_argv)
+	local connect = Colab.build_ssh_command(bin, { session = sess, identity = opts.identity })
+	if opts.rm then
+		local stop = quote({ bin, "stop", "-s", sess })
+		return create .. " && { " .. connect .. "; rc=$?; " .. stop .. "; exit $rc; }"
+	end
+	return create .. " && " .. connect
+end
+
+function Colab.build_provision_command(bin: string, opts: SshLaunchOpts): string
+	local script = Colab.build_provision_script(bin, opts)
+	if script == nil then
+		return Colab.build_ssh_command(bin, opts)
+	end
+	return "/bin/sh -c " .. Colab.shell_quote(script)
+end
+
 function Colab.build_ssh_config_entry(bin: string, preset: Preset, session_name: string?): string
 	local alias = Colab.sanitize_name(session_name) or ("colab-" .. preset.id)
 	local proxy_argv = Colab.build_ssh_argv(bin, {

@@ -48,6 +48,26 @@ local function resolve_bin(): string
 	return "colab"
 end
 
+--- Key passed to `colab ssh -i`. Passing it explicitly makes `ssh` offer the same key the
+--- runtime was given, even when ~/.ssh/config pins another identity for `colab-runtime`.
+local function resolve_identity(): string?
+	local override = tern.getenv("TERN_COLAB_IDENTITY")
+	if override and override ~= "" then
+		return override
+	end
+	local home = colab.resolve_home(tern.getenv, tern.plugin.dir)
+	if not home then
+		return nil
+	end
+	for _, name in ipairs({ "id_ed25519.pub", "id_ecdsa.pub" }) do
+		local path = home .. "/.ssh/" .. name
+		if safe_exists(path) then
+			return path
+		end
+	end
+	return nil
+end
+
 local function generate_session_name(preset_id: string): string
 	local secs = math.floor(tern.now() / 1000)
 	local suffix = string.format("%04d", math.abs(secs) % 10000)
@@ -191,9 +211,12 @@ local function open_ssh_pane(cx: WindowCx, cmd: string)
 	cx.layout:new_tab({ command = cmd })
 end
 
-local function launch_ssh(cx: WindowCx, opts: colab.SshLaunchOpts, subtitle: string)
+local function launch_ssh(cx: WindowCx, opts: colab.SshLaunchOpts, subtitle: string, provision: boolean?)
 	local bin = resolve_bin()
-	local cmd = colab.build_ssh_command(bin, opts)
+	if opts.identity == nil then
+		opts.identity = resolve_identity()
+	end
+	local cmd = if provision then colab.build_provision_command(bin, opts) else colab.build_ssh_command(bin, opts)
 	open_ssh_pane(cx, cmd)
 	cx:toast("info", "Opening Colab SSH pane", subtitle)
 end
@@ -305,7 +328,7 @@ local function prompt_and_launch_preset(cx: WindowCx, preset: colab.Preset, ephe
 				tpu = preset.tpu,
 				high_mem = preset.high_mem,
 				rm = ephemeral,
-			}, session_name .. " · " .. preset.label)
+			}, session_name .. " · " .. preset.label, true)
 		end
 	)
 end

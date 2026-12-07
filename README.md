@@ -9,7 +9,7 @@ Google Colab runtime provisioning and SSH launcher plugin for [Tern](https://doc
 - **Centered Popup Dashboard (`glimpse`)**: Press `Alt+Shift+Cmd+C` to pop open a Settings-style `tern-colab.sessions` modal over your active tab without disturbing your split layout. Click outside, press `q`/`Esc`, or press `Alt+Shift+Cmd+C` again to dismiss, or drag its header to dock it into a split.
 - **Instant Cached Reopen + Live Sync**: Hydrates your last Compute Units balance, burn rate, active VM count, and session list immediately on open while refreshing in the background.
 - **GPU / TPU / High-RAM Presets**: Provision and attach SSH splits for CPU, CPU High-RAM, NVIDIA T4, L4, G4, A100, H100 (Standard or High-RAM), and Cloud TPU `v5e1` / `v6e1`.
-- **Ephemeral Mode (`--rm`)**: Spin up a runtime that automatically shuts down when the SSH session ends.
+- **Ephemeral Mode (`--rm`)**: Spin up a runtime that is stopped with `colab stop` when the SSH session ends.
 - **`~/.ssh/config` `ProxyCommand` Generator**: Copies a ready-to-paste `Host` + `ProxyCommand colab ssh --proxy-mode ...` block to your clipboard so `ssh` and `tern ssh <alias>` connect straight into Colab.
 
 ## Architecture
@@ -84,6 +84,13 @@ When the `Colab Sessions` panel is focused:
 ## Configuration
 
 - **`TERN_COLAB_BIN`**: Optional path to a custom `colab` executable if installed outside standard user/system locations.
+- **`TERN_COLAB_IDENTITY`**: Optional SSH key (public `.pub` or private key path) passed to `colab ssh -i`. Defaults to the first of `~/.ssh/id_ed25519.pub` and `~/.ssh/id_ecdsa.pub`. The plugin always passes the key explicitly, so `ssh` offers the key the runtime was given even when `~/.ssh/config` pins another identity for the `colab-runtime` host.
+
+### How sessions are launched
+
+- **New session**: runs `colab new -s NAME [--gpu|--tpu] [--high-mem]`, then `colab ssh -s NAME`. Interactive `colab ssh -s NAME` only attaches to an existing session, so the session is created first. If creation fails, no SSH connection is attempted.
+- **Existing session**: runs `colab ssh -s NAME`.
+- **Ephemeral session**: runs `colab stop -s NAME` after the SSH session ends and keeps the SSH exit code.
 
 ## Development & Tests
 

@@ -166,6 +166,34 @@ test("build_ssh_command builds expected CLI arguments", function()
 	assert_eq(spaced, "'/Applications/Colab CLI/colab' 'ssh' '-s' 'box' '--tpu' 'v5e1'", "spaced binary command")
 end)
 
+test("build_provision_script creates the session before connecting", function()
+	local script = colab.build_provision_script("/opt/bin/colab", {
+		session = "ml-exp",
+		gpu = "L4",
+		high_mem = true,
+	})
+	assert_eq(
+		script,
+		"'/opt/bin/colab' 'new' '-s' 'ml-exp' '--gpu' 'L4' '--high-mem' && '/opt/bin/colab' 'ssh' '-s' 'ml-exp'",
+		"create then connect"
+	)
+
+	local ephemeral = colab.build_provision_script("/opt/bin/colab", { session = "tmp", rm = true })
+	assert_eq(
+		ephemeral,
+		"'/opt/bin/colab' 'new' '-s' 'tmp' && { '/opt/bin/colab' 'ssh' '-s' 'tmp'; rc=$?; "
+			.. "'/opt/bin/colab' 'stop' '-s' 'tmp'; exit $rc; }",
+		"ephemeral stops the runtime afterwards"
+	)
+
+	assert_eq(
+		colab.build_provision_command("/opt/bin/colab", { session = "box" }),
+		"/bin/sh -c ''\\''/opt/bin/colab'\\'' '\\''new'\\'' '\\''-s'\\'' '\\''box'\\'' && "
+			.. "'\\''/opt/bin/colab'\\'' '\\''ssh'\\'' '\\''-s'\\'' '\\''box'\\'''",
+		"wrapped for any login shell"
+	)
+end)
+
 test("build_ssh_config_entry generates ProxyCommand stanza", function()
 	local t4 = colab.find_preset("t4-high")
 	assert_true(t4 ~= nil, "t4-high exists")
